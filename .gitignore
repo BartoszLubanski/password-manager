@@ -1,0 +1,16 @@
+# .NET
+backend/bin/
+backend/obj/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Środowisko / IDE
+.vs/
+.vscode/
+*.user
+
+# Sekrety (na przyszłość)
+appsettings.Development.json
+.env
