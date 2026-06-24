@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
 import { getHealth } from "./api";
-import { deriveMasterKey, deriveAuthHash } from "./crypto";
+import {
+  deriveMasterKey,
+  deriveAuthHash,
+  generateSymmetricKey,
+  encryptSymmetricKey,
+  decryptSymmetricKey,
+  bytesToHex
+} from "./crypto";
 
 function App() {
   const [status, setStatus] = useState<string>("Checking...");
   const [masterKey, setMasterKey] = useState<string>("");
   const [authHash, setAuthHash] = useState<string>("");
+  const [symmetricKeyTest, setSymmetricKeyTest] = useState<string>("");
 
   useEffect(() => {
     getHealth()
@@ -19,6 +27,31 @@ function App() {
 
     const hash = await deriveAuthHash(key, "test@example.com");
     setAuthHash(hash);
+
+    // Generate a new random Symmetric Key
+    const symmetricKey = await generateSymmetricKey();
+
+    // Encrypt it using the Master Key
+    const encrypted = await encryptSymmetricKey(symmetricKey, key);
+
+    // Decrypt it back, to verify the round-trip works
+    const decryptedKey = await decryptSymmetricKey(
+      encrypted.ciphertext,
+      encrypted.iv,
+      key
+    );
+
+    // Export both keys to raw bytes to compare them directly
+    const originalRaw = await window.crypto.subtle.exportKey("raw", symmetricKey);
+    const decryptedRaw = await window.crypto.subtle.exportKey("raw", decryptedKey);
+
+    const matches =
+      bytesToHex(new Uint8Array(originalRaw)) ===
+      bytesToHex(new Uint8Array(decryptedRaw));
+
+    setSymmetricKeyTest(
+      `Encrypted: ${encrypted.ciphertext.slice(0, 32)}... | Round-trip match: ${matches}`
+    );
   }
 
   return (
@@ -36,6 +69,11 @@ function App() {
       {authHash && (
         <p style={{ wordBreak: "break-all" }}>
           Auth Hash (sent to server): <code>{authHash}</code>
+        </p>
+      )}
+      {symmetricKeyTest && (
+        <p style={{ wordBreak: "break-all" }}>
+          Symmetric Key test: <code>{symmetricKeyTest}</code>
         </p>
       )}
     </div>

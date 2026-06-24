@@ -48,3 +48,107 @@ export async function deriveAuthHash(
 
   return hash;
 }
+
+/**
+ * Generates a random Symmetric Key (256-bit) used to encrypt
+ * the actual vault entries (passwords, notes, etc.).
+ * This key is independent of the master password — changing the
+ * master password later will only re-encrypt this key, not every vault entry.
+ */
+export async function generateSymmetricKey(): Promise<CryptoKey> {
+  return await window.crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    true, // extractable - we need to export it to encrypt/store it
+    ["encrypt", "decrypt"]
+  );
+}
+
+/**
+ * Encrypts the Symmetric Key using the Master Key.
+ * Returns the ciphertext and IV (initialization vector), both as hex strings,
+ * ready to be sent to the server and stored.
+ */
+export async function encryptSymmetricKey(
+  symmetricKey: CryptoKey,
+  masterKeyHex: string
+): Promise<{ ciphertext: string; iv: string }> {
+  // Master Key comes from Argon2id as a hex string — convert it into
+  // a CryptoKey usable by the Web Crypto API for AES-GCM encryption.
+  const masterKeyBytes = hexToBytes(masterKeyHex);
+  const aesKey = await window.crypto.subtle.importKey(
+    "raw",
+    masterKeyBytes,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt"]
+  );
+
+  // Export the Symmetric Key to raw bytes so it can be encrypted.
+  const rawSymmetricKey = await window.crypto.subtle.exportKey("raw", symmetricKey);
+
+  // AES-GCM requires a random IV (initialization vector) for every encryption.
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+
+  const ciphertextBuffer = await window.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    rawSymmetricKey
+  );
+
+  return {
+    ciphertext: bytesToHex(new Uint8Array(ciphertextBuffer)),
+    iv: bytesToHex(iv),
+  };
+}
+
+/**
+ * Decrypts the Symmetric Key using the Master Key.
+ * Used during login, and here for testing that encryption round-trips correctly.
+ */
+export async function decryptSymmetricKey(
+  ciphertextHex: string,
+  ivHex: string,
+  masterKeyHex: string
+): Promise<CryptoKey> {
+  const masterKeyBytes = hexToBytes(masterKeyHex);
+  const aesKey = await window.crypto.subtle.importKey(
+    "raw",
+    masterKeyBytes,
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"]
+  );
+
+  const ciphertextBytes = hexToBytes(ciphertextHex);
+  const iv = hexToBytes(ivHex);
+
+  const decryptedBuffer = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    ciphertextBytes
+  );
+
+  return await window.crypto.subtle.importKey(
+    "raw",
+    decryptedBuffer,
+    { name: "AES-GCM" },
+    true,
+    ["encrypt", "decrypt"]
+  );
+}
+
+// --- Helper functions for hex <-> bytes conversion ---
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+export function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
