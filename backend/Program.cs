@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PasswordManager.Api.Data;
+using PasswordManager.Api.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,5 +31,32 @@ app.UseCors("AllowFrontend");
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
    .WithName("GetHealth");
+
+app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
+{
+    // Check if a user with this email already exists.
+    var existingUser = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
+    if (existingUser is not null)
+    {
+        return Results.Conflict(new { message = "An account with this email already exists." });
+    }
+
+    var user = new User
+    {
+        Id = Guid.NewGuid(),
+        Email = request.Email,
+        AuthHash = request.AuthHash,
+        EncryptedSymmetricKey = $"{request.EncryptedSymmetricKey}:{request.Iv}",
+        CreatedAt = DateTime.UtcNow
+    };
+
+    db.Users.Add(user);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/users/{user.Id}", new { id = user.Id, email = user.Email });
+})
+.WithName("Register");
+
+
 
 app.Run();

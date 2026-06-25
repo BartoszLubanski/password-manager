@@ -11,3 +11,33 @@ export async function getHealth(): Promise<HealthResponse> {
   }
   return response.json();
 }
+
+export interface RegisterRequest {
+  email: string;
+  authHash: string;
+  encryptedSymmetricKey: string;
+  iv: string;
+}
+
+export interface RegisterResponse {
+  id: string;
+  email: string;
+}
+
+export async function register(data: RegisterRequest): Promise<RegisterResponse> {
+  const response = await fetch(`${API_BASE_URL}/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+
+  if (response.status === 409) {
+    throw new Error("An account with this email already exists.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Registration failed: ${response.status}`);
+  }
+
+  return response.json();
+}

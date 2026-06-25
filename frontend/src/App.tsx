@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
-import { getHealth } from "./api";
+import { getHealth, register } from "./api";
 import {
   deriveMasterKey,
   deriveAuthHash,
   generateSymmetricKey,
   encryptSymmetricKey,
-  decryptSymmetricKey,
-  bytesToHex
 } from "./crypto";
 
 function App() {
   const [status, setStatus] = useState<string>("Checking...");
-  const [masterKey, setMasterKey] = useState<string>("");
-  const [authHash, setAuthHash] = useState<string>("");
-  const [symmetricKeyTest, setSymmetricKeyTest] = useState<string>("");
+  const [email, setEmail] = useState<string>("");
+  const [masterPassword, setMasterPassword] = useState<string>("");
+  const [message, setMessage] = useState<string>("");
 
   useEffect(() => {
     getHealth()
@@ -21,61 +19,81 @@ function App() {
       .catch(() => setStatus("Backend connection failed"));
   }, []);
 
-  async function handleTestCrypto() {
-    const key = await deriveMasterKey("MySecretPassword123", "test@example.com");
-    setMasterKey(key);
+  async function handleRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage("Registering...");
 
-    const hash = await deriveAuthHash(key, "test@example.com");
-    setAuthHash(hash);
+    try {
+      // Derive the Master Key from the master password (never leaves the browser).
+      const masterKey = await deriveMasterKey(masterPassword, email);
 
-    // Generate a new random Symmetric Key
-    const symmetricKey = await generateSymmetricKey();
+      // Derive the Authentication Hash (this is what gets sent to the server).
+      const authHash = await deriveAuthHash(masterKey, email);
 
-    // Encrypt it using the Master Key
-    const encrypted = await encryptSymmetricKey(symmetricKey, key);
+      // Generate a random Symmetric Key for encrypting vault entries.
+      const symmetricKey = await generateSymmetricKey();
 
-    // Decrypt it back, to verify the round-trip works
-    const decryptedKey = await decryptSymmetricKey(
-      encrypted.ciphertext,
-      encrypted.iv,
-      key
-    );
+      // Encrypt the Symmetric Key using the Master Key.
+      const encrypted = await encryptSymmetricKey(symmetricKey, masterKey);
 
-    // Export both keys to raw bytes to compare them directly
-    const originalRaw = await window.crypto.subtle.exportKey("raw", symmetricKey);
-    const decryptedRaw = await window.crypto.subtle.exportKey("raw", decryptedKey);
+      // Send only the Authentication Hash and the encrypted Symmetric Key — never the Master Key or plaintext password.
+      const result = await register({
+        email,
+        authHash,
+        encryptedSymmetricKey: encrypted.ciphertext,
+        iv: encrypted.iv,
+      });
 
-    const matches =
-      bytesToHex(new Uint8Array(originalRaw)) ===
-      bytesToHex(new Uint8Array(decryptedRaw));
-
-    setSymmetricKeyTest(
-      `Encrypted: ${encrypted.ciphertext.slice(0, 32)}... | Round-trip match: ${matches}`
-    );
+      setMessage(`Registered successfully! User ID: ${result.id}`);
+    } catch (error) {
+      if (error instanceof Error) {
+        setMessage(`Error: ${error.message}`);
+      } else {
+        setMessage("An unknown error occurred.");
+      }
+    }
   }
 
   return (
-    <div style={{ padding: "2rem", fontFamily: "sans-serif" }}>
+    <div style={{ padding: "2rem", fontFamily: "sans-serif", maxWidth: "400px" }}>
       <h1>Password Manager</h1>
       <p>
         Backend status: <strong>{status}</strong>
       </p>
-      <button onClick={handleTestCrypto}>Test Argon2id</button>
-      {masterKey && (
-        <p style={{ wordBreak: "break-all" }}>
-          Master Key (stays in browser): <code>{masterKey}</code>
-        </p>
-      )}
-      {authHash && (
-        <p style={{ wordBreak: "break-all" }}>
-          Auth Hash (sent to server): <code>{authHash}</code>
-        </p>
-      )}
-      {symmetricKeyTest && (
-        <p style={{ wordBreak: "break-all" }}>
-          Symmetric Key test: <code>{symmetricKeyTest}</code>
-        </p>
-      )}
+
+      <form onSubmit={handleRegister}>
+        <div style={{ marginBottom: "1rem" }}>
+          <label>
+            Email
+            <br />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              style={{ width: "100%", padding: "0.5rem" }}
+            />
+          </label>
+        </div>
+
+        <div style={{ marginBottom: "1rem" }}>
+          <label>
+            Master Password
+            <br />
+            <input
+              type="password"
+              value={masterPassword}
+              onChange={(e) => setMasterPassword(e.target.value)}
+              required
+              style={{ width: "100%", padding: "0.5rem" }}
+            />
+          </label>
+        </div>
+
+        <button type="submit">Register</button>
+      </form>
+
+      {message && <p>{message}</p>}
     </div>
   );
 }
