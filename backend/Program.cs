@@ -57,6 +57,26 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 })
 .WithName("Register");
 
+app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
+{
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
+    if (user is null || user.AuthHash != request.AuthHash)
+    {
+        return Results.Unauthorized();
+    }
+
+    // Split the combined "ciphertext:iv" string back into its two parts.
+    var parts = user.EncryptedSymmetricKey.Split(':');
+    var encryptedSymmetricKey = parts[0];
+    var iv = parts[1];
+
+    return Results.Ok(new
+    {
+        encryptedSymmetricKey,
+        iv
+    });
+})
+.WithName("Login");
 
 app.Run();

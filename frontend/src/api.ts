@@ -41,3 +41,31 @@ export async function register(data: RegisterRequest): Promise<RegisterResponse>
 
   return response.json();
 }
+
+export interface LoginRequest {
+  email: string;
+  authHash: string;
+}
+
+export interface LoginResponse {
+  encryptedSymmetricKey: string;
+  iv: string;
+}
+
+export async function login(data: LoginRequest): Promise<LoginResponse> {
+  const response = await fetch(`${API_BASE_URL}/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+
+  if (response.status === 401) {
+    throw new Error("Invalid email or password.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Login failed: ${response.status}`);
+  }
+
+  return response.json();
+}

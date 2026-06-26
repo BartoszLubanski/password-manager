@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { getHealth, register } from "./api";
+import { getHealth, register, login } from "./api";
 import {
   deriveMasterKey,
   deriveAuthHash,
   generateSymmetricKey,
   encryptSymmetricKey,
+  decryptSymmetricKey,
 } from "./crypto";
 
 function App() {
@@ -24,19 +25,11 @@ function App() {
     setMessage("Registering...");
 
     try {
-      // Derive the Master Key from the master password (never leaves the browser).
       const masterKey = await deriveMasterKey(masterPassword, email);
-
-      // Derive the Authentication Hash (this is what gets sent to the server).
       const authHash = await deriveAuthHash(masterKey, email);
-
-      // Generate a random Symmetric Key for encrypting vault entries.
       const symmetricKey = await generateSymmetricKey();
-
-      // Encrypt the Symmetric Key using the Master Key.
       const encrypted = await encryptSymmetricKey(symmetricKey, masterKey);
 
-      // Send only the Authentication Hash and the encrypted Symmetric Key — never the Master Key or plaintext password.
       const result = await register({
         email,
         authHash,
@@ -46,11 +39,39 @@ function App() {
 
       setMessage(`Registered successfully! User ID: ${result.id}`);
     } catch (error) {
-      if (error instanceof Error) {
-        setMessage(`Error: ${error.message}`);
-      } else {
-        setMessage("An unknown error occurred.");
-      }
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    }
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage("Logging in...");
+
+    try {
+      // Re-derive the Master Key and Auth Hash from the entered credentials.
+      const masterKey = await deriveMasterKey(masterPassword, email);
+      const authHash = await deriveAuthHash(masterKey, email);
+
+      // Send only the Auth Hash to the server for verification.
+      const result = await login({ email, authHash });
+
+      // Decrypt the Symmetric Key using the (re-derived) Master Key.
+      const symmetricKey = await decryptSymmetricKey(
+        result.encryptedSymmetricKey,
+        result.iv,
+        masterKey
+      );
+
+      // Export to raw bytes just to display something concrete for verification.
+      const rawKey = await window.crypto.subtle.exportKey("raw", symmetricKey);
+      const keyPreview = Array.from(new Uint8Array(rawKey))
+        .slice(0, 8)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      setMessage(`Logged in successfully! Symmetric Key (first 8 bytes): ${keyPreview}...`);
+    } catch (error) {
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
   }
 
@@ -61,39 +82,38 @@ function App() {
         Backend status: <strong>{status}</strong>
       </p>
 
-      <form onSubmit={handleRegister}>
-        <div style={{ marginBottom: "1rem" }}>
-          <label>
-            Email
-            <br />
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              style={{ width: "100%", padding: "0.5rem" }}
-            />
-          </label>
-        </div>
+      <div style={{ marginBottom: "1rem" }}>
+        <label>
+          Email
+          <br />
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            style={{ width: "100%", padding: "0.5rem" }}
+          />
+        </label>
+      </div>
 
-        <div style={{ marginBottom: "1rem" }}>
-          <label>
-            Master Password
-            <br />
-            <input
-              type="password"
-              value={masterPassword}
-              onChange={(e) => setMasterPassword(e.target.value)}
-              required
-              style={{ width: "100%", padding: "0.5rem" }}
-            />
-          </label>
-        </div>
+      <div style={{ marginBottom: "1rem" }}>
+        <label>
+          Master Password
+          <br />
+          <input
+            type="password"
+            value={masterPassword}
+            onChange={(e) => setMasterPassword(e.target.value)}
+            style={{ width: "100%", padding: "0.5rem" }}
+          />
+        </label>
+      </div>
 
-        <button type="submit">Register</button>
-      </form>
+      <div style={{ display: "flex", gap: "0.5rem" }}>
+        <button onClick={handleRegister}>Register</button>
+        <button onClick={handleLogin}>Login</button>
+      </div>
 
-      {message && <p>{message}</p>}
+      {message && <p style={{ wordBreak: "break-all" }}>{message}</p>}
     </div>
   );
 }
