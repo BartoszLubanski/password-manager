@@ -7,5 +7,10 @@
   },
   "ConnectionStrings": {
     "DefaultConnection": "Host=localhost;Port=5432;Database=passwordmanager;Username=postgres;Password=devpassword123"
+  },
+  "Jwt": {
+    "Secret": "this-is-a-development-only-secret-key-change-in-production-12345",
+    "Issuer": "PasswordManagerApi",
+    "ExpiryMinutes": 60
   }
 }

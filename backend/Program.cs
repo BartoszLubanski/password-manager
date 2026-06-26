@@ -1,6 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using PasswordManager.Api.Data;
 using PasswordManager.Api.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +24,31 @@ builder.Services.AddCors(options =>
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+var jwtSecret = builder.Configuration["Jwt:Secret"]!;
+var jwtIssuer = builder.Configuration["Jwt:Issuer"]!;
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+})
+.AddJwtBearer(options =>
+{
+    options.MapInboundClaims = false;
+
+    options.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = jwtIssuer,
+        ValidateAudience = false,
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
+    };
+});
+
+builder.Services.AddAuthorization();
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -28,6 +58,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors("AllowFrontend");
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
    .WithName("GetHealth");
@@ -57,7 +90,7 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 })
 .WithName("Register");
 
-app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
+app.MapPost("/login", async (LoginRequest request, AppDbContext db, IConfiguration config) =>
 {
     var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
@@ -66,17 +99,51 @@ app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
         return Results.Unauthorized();
     }
 
-    // Split the combined "ciphertext:iv" string back into its two parts.
     var parts = user.EncryptedSymmetricKey.Split(':');
     var encryptedSymmetricKey = parts[0];
     var iv = parts[1];
 
+    // Generate a JWT so the frontend can authenticate future requests
+    // (e.g. CRUD operations on vault entries) without re-sending credentials.
+    var secret = config["Jwt:Secret"]!;
+    var issuer = config["Jwt:Issuer"]!;
+    var expiryMinutes = int.Parse(config["Jwt:ExpiryMinutes"]!);
+
+    var claims = new[]
+    {
+        new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+        new Claim(JwtRegisteredClaimNames.Email, user.Email)
+    };
+
+    var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+    var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+
+    var token = new JwtSecurityToken(
+        issuer: issuer,
+        claims: claims,
+        expires: DateTime.UtcNow.AddMinutes(expiryMinutes),
+        signingCredentials: credentials
+    );
+
+    var tokenString = new JwtSecurityTokenHandler().WriteToken(token);
+
     return Results.Ok(new
     {
         encryptedSymmetricKey,
-        iv
+        iv,
+        token = tokenString
     });
 })
 .WithName("Login");
+
+app.MapGet("/me", (ClaimsPrincipal user) =>
+{
+    var email = user.FindFirst(JwtRegisteredClaimNames.Email)?.Value;
+    var userId = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    return Results.Ok(new { userId, email });
+})
+.RequireAuthorization()
+.WithName("Me");
 
 app.Run();
