@@ -200,4 +200,34 @@ app.MapGet("/vault", async (AppDbContext db, ClaimsPrincipal user) =>
 .RequireAuthorization()
 .WithName("GetVault");
 
+app.MapDelete("/vault/{id}", async (Guid id, AppDbContext db, ClaimsPrincipal user) =>
+{
+    var userIdClaim = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var item = await db.VaultItems.FirstOrDefaultAsync(v => v.Id == id);
+
+    if (item is null)
+    {
+        return Results.NotFound();
+    }
+
+    // Critical check: does this item actually belong to the logged-in user?
+    if (item.UserId != userId)
+    {
+        return Results.Forbid();
+    }
+
+    db.VaultItems.Remove(item);
+    await db.SaveChangesAsync();
+
+    return Results.NoContent();
+})
+.RequireAuthorization()
+.WithName("DeleteVaultItem");
+
 app.Run();
