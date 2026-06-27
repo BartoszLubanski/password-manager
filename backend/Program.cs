@@ -173,4 +173,31 @@ app.MapPost("/vault", async (CreateVaultItemRequest request, AppDbContext db, Cl
 .RequireAuthorization()
 .WithName("CreateVaultItem");
 
+app.MapGet("/vault", async (AppDbContext db, ClaimsPrincipal user) =>
+{
+    var userIdClaim = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var items = await db.VaultItems
+        .Where(item => item.UserId == userId)
+        .OrderByDescending(item => item.UpdatedAt)
+        .Select(item => new
+        {
+            id = item.Id,
+            encryptedData = item.EncryptedData,
+            iv = item.Iv,
+            createdAt = item.CreatedAt,
+            updatedAt = item.UpdatedAt
+        })
+        .ToListAsync();
+
+    return Results.Ok(items);
+})
+.RequireAuthorization()
+.WithName("GetVault");
+
 app.Run();
