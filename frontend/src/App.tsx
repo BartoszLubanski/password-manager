@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getHealth, register, login } from "./api";
+import { getHealth, register, login, saveToken, getMe } from "./api";
 import {
   deriveMasterKey,
   deriveAuthHash,
@@ -55,7 +55,9 @@ function App() {
       // Send only the Auth Hash to the server for verification.
       const result = await login({ email, authHash });
 
-      // Decrypt the Symmetric Key using the (re-derived) Master Key.
+      // Save the JWT so future requests can be authenticated.
+      saveToken(result.token);
+
       const symmetricKey = await decryptSymmetricKey(
         result.encryptedSymmetricKey,
         result.iv,
@@ -74,6 +76,17 @@ function App() {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
   }
+
+  async function handleWhoAmI() {
+      setMessage("Checking who am I...");
+
+      try {
+        const me = await getMe();
+        setMessage(`You are logged in as: ${me.email} (ID: ${me.userId})`);
+      } catch (error) {
+        setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+      }
+    }
 
   return (
     <div style={{ padding: "2rem", fontFamily: "sans-serif", maxWidth: "400px" }}>
@@ -111,6 +124,7 @@ function App() {
       <div style={{ display: "flex", gap: "0.5rem" }}>
         <button onClick={handleRegister}>Register</button>
         <button onClick={handleLogin}>Login</button>
+        <button onClick={handleWhoAmI}>Who am I?</button>
       </div>
 
       {message && <p style={{ wordBreak: "break-all" }}>{message}</p>}

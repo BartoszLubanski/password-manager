@@ -50,6 +50,7 @@ export interface LoginRequest {
 export interface LoginResponse {
   encryptedSymmetricKey: string;
   iv: string;
+  token: string;
 }
 
 export async function login(data: LoginRequest): Promise<LoginResponse> {
@@ -65,6 +66,50 @@ export async function login(data: LoginRequest): Promise<LoginResponse> {
 
   if (!response.ok) {
     throw new Error(`Login failed: ${response.status}`);
+  }
+
+  return response.json();
+}
+
+const TOKEN_STORAGE_KEY = "auth_token";
+
+export function saveToken(token: string): void {
+  localStorage.setItem(TOKEN_STORAGE_KEY, token);
+}
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+export interface MeResponse {
+  userId: string;
+  email: string;
+}
+
+export async function getMe(): Promise<MeResponse> {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("No token found. Please log in first.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}/me`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (response.status === 401) {
+    throw new Error("Session expired or invalid. Please log in again.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
   }
 
   return response.json();
