@@ -230,4 +230,36 @@ app.MapDelete("/vault/{id}", async (Guid id, AppDbContext db, ClaimsPrincipal us
 .RequireAuthorization()
 .WithName("DeleteVaultItem");
 
+app.MapPut("/vault/{id}", async (Guid id, UpdateVaultItemRequest request, AppDbContext db, ClaimsPrincipal user) =>
+{
+    var userIdClaim = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var item = await db.VaultItems.FirstOrDefaultAsync(v => v.Id == id);
+
+    if (item is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (item.UserId != userId)
+    {
+        return Results.Forbid();
+    }
+
+    item.EncryptedData = request.EncryptedData;
+    item.Iv = request.Iv;
+    item.UpdatedAt = DateTime.UtcNow;
+
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new { id = item.Id, updatedAt = item.UpdatedAt });
+})
+.RequireAuthorization()
+.WithName("UpdateVaultItem");
+
 app.Run();
