@@ -146,4 +146,31 @@ app.MapGet("/me", (ClaimsPrincipal user) =>
 .RequireAuthorization()
 .WithName("Me");
 
+app.MapPost("/vault", async (CreateVaultItemRequest request, AppDbContext db, ClaimsPrincipal user) =>
+{
+    var userIdClaim = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+    if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var vaultItem = new VaultItem
+    {
+        Id = Guid.NewGuid(),
+        UserId = userId,
+        EncryptedData = request.EncryptedData,
+        Iv = request.Iv,
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow
+    };
+
+    db.VaultItems.Add(vaultItem);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/vault/{vaultItem.Id}", new { id = vaultItem.Id });
+})
+.RequireAuthorization()
+.WithName("CreateVaultItem");
+
 app.Run();
