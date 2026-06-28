@@ -212,3 +212,42 @@ export async function deleteVaultItem(id: string): Promise<void> {
     throw new Error(`Failed to delete vault item: ${response.status}`);
   }
 }
+
+export interface UpdateVaultItemRequest {
+  encryptedData: string;
+  iv: string;
+}
+
+export async function updateVaultItem(
+  id: string,
+  data: UpdateVaultItemRequest
+): Promise<{ id: string; updatedAt: string }> {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Not logged in.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}/vault/${id}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (response.status === 401) {
+    throw new Error("Session expired. Please log in again.");
+  }
+
+  if (response.status === 404) {
+    throw new Error("Vault item not found.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to update vault item: ${response.status}`);
+  }
+
+  return response.json();
+}

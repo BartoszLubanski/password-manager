@@ -8,6 +8,7 @@ import {
   createVaultItem,
   getVaultItems,
   deleteVaultItem,
+  updateVaultItem,
 } from "./api";
 import {
   deriveMasterKey,
@@ -26,6 +27,7 @@ function App() {
   const [masterPassword, setMasterPassword] = useState<string>("");
   const [message, setMessage] = useState<string>("");
   const [vaultItems, setVaultItems] = useState<(VaultItemData & { id: string })[]>([]);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
   // The Symmetric Key only lives in memory — never persisted to localStorage,
   // since it can decrypt every vault entry. It's lost on page refresh, and
@@ -109,11 +111,12 @@ function App() {
     e.preventDefault();
 
     if (!symmetricKey) {
-      setMessage("Error: You must be logged in to add a vault item.");
+      setMessage("Error: You must be logged in to save a vault item.");
       return;
     }
 
-    setMessage("Encrypting and saving vault item...");
+    const isEditing = editingItemId !== null;
+    setMessage(isEditing ? "Updating vault item..." : "Encrypting and saving vault item...");
 
     try {
       const itemData: VaultItemData = {
@@ -125,19 +128,27 @@ function App() {
 
       const encrypted = await encryptVaultItem(itemData, symmetricKey);
 
-      const result = await createVaultItem({
-        encryptedData: encrypted.ciphertext,
-        iv: encrypted.iv,
-      });
+      if (isEditing) {
+        await updateVaultItem(editingItemId!, {
+          encryptedData: encrypted.ciphertext,
+          iv: encrypted.iv,
+        });
+        setMessage("Vault item updated!");
+      } else {
+        const result = await createVaultItem({
+          encryptedData: encrypted.ciphertext,
+          iv: encrypted.iv,
+        });
+        setMessage(`Vault item saved! ID: ${result.id}`);
+      }
 
-      setMessage(`Vault item saved! ID: ${result.id}`);
-      await handleLoadVaultItems();
-
-      // Clear the form after a successful save.
       setItemName("");
       setItemUsername("");
       setItemPassword("");
       setItemNotes("");
+      setEditingItemId(null);
+
+      await handleLoadVaultItems();
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
@@ -166,6 +177,24 @@ function App() {
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
+  }
+
+  function handleStartEdit(item: VaultItemData & { id: string }) {
+    setItemName(item.name);
+    setItemUsername(item.username);
+    setItemPassword(item.password);
+    setItemNotes(item.notes);
+    setEditingItemId(item.id);
+    setMessage(`Editing "${item.name}" — change the fields and click Save.`);
+  }
+
+  function handleCancelEdit() {
+    setItemName("");
+    setItemUsername("");
+    setItemPassword("");
+    setItemNotes("");
+    setEditingItemId(null);
+    setMessage("Edit cancelled.");
   }
 
   async function handleDeleteVaultItem(id: string) {
@@ -278,7 +307,16 @@ function App() {
               </label>
             </div>
 
-            <button type="submit">Save Vault Item</button>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button type="submit">
+                {editingItemId ? "Save Changes" : "Save Vault Item"}
+              </button>
+              {editingItemId && (
+                <button type="button" onClick={handleCancelEdit}>
+                  Cancel
+                </button>
+              )}
+            </div>
           </form>
 
           <button onClick={handleLoadVaultItems} style={{ marginTop: "1rem" }}>
@@ -309,6 +347,7 @@ function App() {
                     <br />
                   </>
                 )}
+                <button onClick={() => handleStartEdit(item)}>Edit</button>{" "}
                 <button onClick={() => handleDeleteVaultItem(item.id)}>
                   Delete
                 </button>
