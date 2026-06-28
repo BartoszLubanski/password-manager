@@ -152,3 +152,59 @@ export function bytesToHex(bytes: Uint8Array): string {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+
+export interface VaultItemData {
+  name: string;
+  username: string;
+  password: string;
+  notes: string;
+}
+
+/**
+ * Encrypts a vault item (name, username, password, notes) as a single
+ * JSON blob, using the user's Symmetric Key. This follows the same
+ * "encrypt the whole record" approach Bitwarden uses — the server never
+ * sees even the service name or username, not just the password.
+ */
+export async function encryptVaultItem(
+  data: VaultItemData,
+  symmetricKey: CryptoKey
+): Promise<{ ciphertext: string; iv: string }> {
+  const json = JSON.stringify(data);
+  const plaintextBytes = new TextEncoder().encode(json);
+
+  const iv = window.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(12)));
+
+  const ciphertextBuffer = await window.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    symmetricKey,
+    plaintextBytes
+  );
+
+  return {
+    ciphertext: bytesToHex(new Uint8Array(ciphertextBuffer)),
+    iv: bytesToHex(iv),
+  };
+}
+
+/**
+ * Decrypts a vault item back into its original fields.
+ * Used when displaying the vault list and when loading an item for editing.
+ */
+export async function decryptVaultItem(
+  ciphertextHex: string,
+  ivHex: string,
+  symmetricKey: CryptoKey
+): Promise<VaultItemData> {
+  const ciphertextBytes = hexToBytes(ciphertextHex);
+  const iv = hexToBytes(ivHex);
+
+  const decryptedBuffer = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv },
+    symmetricKey,
+    ciphertextBytes
+  );
+
+  const json = new TextDecoder().decode(decryptedBuffer);
+  return JSON.parse(json) as VaultItemData;
+}

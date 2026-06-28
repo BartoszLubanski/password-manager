@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
-import { getHealth, register, login, saveToken, getMe } from "./api";
+import {
+  getHealth,
+  register,
+  login,
+  saveToken,
+  getMe,
+  createVaultItem,
+} from "./api";
 import {
   deriveMasterKey,
   deriveAuthHash,
   generateSymmetricKey,
   encryptSymmetricKey,
   decryptSymmetricKey,
+  encryptVaultItem,
+  type VaultItemData,
 } from "./crypto";
 
 function App() {
@@ -13,6 +22,17 @@ function App() {
   const [email, setEmail] = useState<string>("");
   const [masterPassword, setMasterPassword] = useState<string>("");
   const [message, setMessage] = useState<string>("");
+
+  // The Symmetric Key only lives in memory — never persisted to localStorage,
+  // since it can decrypt every vault entry. It's lost on page refresh, and
+  // the user must log in again to recover it (by re-deriving the Master Key).
+  const [symmetricKey, setSymmetricKey] = useState<CryptoKey | null>(null);
+
+  // Fields for the "add vault item" form.
+  const [itemName, setItemName] = useState<string>("");
+  const [itemUsername, setItemUsername] = useState<string>("");
+  const [itemPassword, setItemPassword] = useState<string>("");
+  const [itemNotes, setItemNotes] = useState<string>("");
 
   useEffect(() => {
     getHealth()
@@ -27,8 +47,8 @@ function App() {
     try {
       const masterKey = await deriveMasterKey(masterPassword, email);
       const authHash = await deriveAuthHash(masterKey, email);
-      const symmetricKey = await generateSymmetricKey();
-      const encrypted = await encryptSymmetricKey(symmetricKey, masterKey);
+      const newSymmetricKey = await generateSymmetricKey();
+      const encrypted = await encryptSymmetricKey(newSymmetricKey, masterKey);
 
       const result = await register({
         email,
@@ -48,45 +68,75 @@ function App() {
     setMessage("Logging in...");
 
     try {
-      // Re-derive the Master Key and Auth Hash from the entered credentials.
       const masterKey = await deriveMasterKey(masterPassword, email);
       const authHash = await deriveAuthHash(masterKey, email);
 
-      // Send only the Auth Hash to the server for verification.
       const result = await login({ email, authHash });
 
-      // Save the JWT so future requests can be authenticated.
       saveToken(result.token);
 
-      const symmetricKey = await decryptSymmetricKey(
+      const decryptedSymmetricKey = await decryptSymmetricKey(
         result.encryptedSymmetricKey,
         result.iv,
         masterKey
       );
 
-      // Export to raw bytes just to display something concrete for verification.
-      const rawKey = await window.crypto.subtle.exportKey("raw", symmetricKey);
-      const keyPreview = Array.from(new Uint8Array(rawKey))
-        .slice(0, 8)
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
+      // Keep the Symmetric Key in memory so the vault form can use it.
+      setSymmetricKey(decryptedSymmetricKey);
 
-      setMessage(`Logged in successfully! Symmetric Key (first 8 bytes): ${keyPreview}...`);
+      setMessage("Logged in successfully! You can now add vault items below.");
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
   }
 
   async function handleWhoAmI() {
-      setMessage("Checking who am I...");
+    setMessage("Checking who am I...");
 
-      try {
-        const me = await getMe();
-        setMessage(`You are logged in as: ${me.email} (ID: ${me.userId})`);
-      } catch (error) {
-        setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
-      }
+    try {
+      const me = await getMe();
+      setMessage(`You are logged in as: ${me.email} (ID: ${me.userId})`);
+    } catch (error) {
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
+  }
+
+  async function handleCreateVaultItem(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (!symmetricKey) {
+      setMessage("Error: You must be logged in to add a vault item.");
+      return;
+    }
+
+    setMessage("Encrypting and saving vault item...");
+
+    try {
+      const itemData: VaultItemData = {
+        name: itemName,
+        username: itemUsername,
+        password: itemPassword,
+        notes: itemNotes,
+      };
+
+      const encrypted = await encryptVaultItem(itemData, symmetricKey);
+
+      const result = await createVaultItem({
+        encryptedData: encrypted.ciphertext,
+        iv: encrypted.iv,
+      });
+
+      setMessage(`Vault item saved! ID: ${result.id}`);
+
+      // Clear the form after a successful save.
+      setItemName("");
+      setItemUsername("");
+      setItemPassword("");
+      setItemNotes("");
+    } catch (error) {
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    }
+  }
 
   return (
     <div style={{ padding: "2rem", fontFamily: "sans-serif", maxWidth: "400px" }}>
@@ -121,13 +171,75 @@ function App() {
         </label>
       </div>
 
-      <div style={{ display: "flex", gap: "0.5rem" }}>
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
         <button onClick={handleRegister}>Register</button>
         <button onClick={handleLogin}>Login</button>
         <button onClick={handleWhoAmI}>Who am I?</button>
       </div>
 
       {message && <p style={{ wordBreak: "break-all" }}>{message}</p>}
+
+      {symmetricKey && (
+        <>
+          <hr style={{ margin: "1.5rem 0" }} />
+          <h2>Add Vault Item</h2>
+          <form onSubmit={handleCreateVaultItem}>
+            <div style={{ marginBottom: "0.5rem" }}>
+              <label>
+                Name
+                <br />
+                <input
+                  type="text"
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                  required
+                  style={{ width: "100%", padding: "0.5rem" }}
+                />
+              </label>
+            </div>
+
+            <div style={{ marginBottom: "0.5rem" }}>
+              <label>
+                Username
+                <br />
+                <input
+                  type="text"
+                  value={itemUsername}
+                  onChange={(e) => setItemUsername(e.target.value)}
+                  style={{ width: "100%", padding: "0.5rem" }}
+                />
+              </label>
+            </div>
+
+            <div style={{ marginBottom: "0.5rem" }}>
+              <label>
+                Password
+                <br />
+                <input
+                  type="text"
+                  value={itemPassword}
+                  onChange={(e) => setItemPassword(e.target.value)}
+                  style={{ width: "100%", padding: "0.5rem" }}
+                />
+              </label>
+            </div>
+
+            <div style={{ marginBottom: "0.5rem" }}>
+              <label>
+                Notes
+                <br />
+                <textarea
+                  value={itemNotes}
+                  onChange={(e) => setItemNotes(e.target.value)}
+                  style={{ width: "100%", padding: "0.5rem" }}
+                />
+              </label>
+            </div>
+
+            <button type="submit">Save Vault Item</button>
+          </form>
+        </>
+      )}
     </div>
   );
 }
