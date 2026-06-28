@@ -7,6 +7,7 @@ import {
   getMe,
   createVaultItem,
   getVaultItems,
+  deleteVaultItem,
 } from "./api";
 import {
   deriveMasterKey,
@@ -24,7 +25,7 @@ function App() {
   const [email, setEmail] = useState<string>("");
   const [masterPassword, setMasterPassword] = useState<string>("");
   const [message, setMessage] = useState<string>("");
-  const [vaultItems, setVaultItems] = useState<VaultItemData[]>([]);
+  const [vaultItems, setVaultItems] = useState<(VaultItemData & { id: string })[]>([]);
 
   // The Symmetric Key only lives in memory — never persisted to localStorage,
   // since it can decrypt every vault entry. It's lost on page refresh, and
@@ -154,13 +155,26 @@ function App() {
       const encryptedItems = await getVaultItems();
 
       const decryptedItems = await Promise.all(
-        encryptedItems.map((item) =>
-          decryptVaultItem(item.encryptedData, item.iv, symmetricKey)
-        )
+        encryptedItems.map(async (item) => {
+          const decrypted = await decryptVaultItem(item.encryptedData, item.iv, symmetricKey);
+          return { ...decrypted, id: item.id };
+        })
       );
 
       setVaultItems(decryptedItems);
       setMessage(`Loaded ${decryptedItems.length} vault item(s).`);
+    } catch (error) {
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    }
+  }
+
+  async function handleDeleteVaultItem(id: string) {
+    setMessage("Deleting vault item...");
+
+    try {
+      await deleteVaultItem(id);
+      setMessage("Vault item deleted.");
+      await handleLoadVaultItems();
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
@@ -289,7 +303,15 @@ function App() {
                 <br />
                 Password: {item.password}
                 <br />
-                {item.notes && <>Notes: {item.notes}</>}
+                {item.notes && (
+                  <>
+                    Notes: {item.notes}
+                    <br />
+                  </>
+                )}
+                <button onClick={() => handleDeleteVaultItem(item.id)}>
+                  Delete
+                </button>
               </li>
             ))}
           </ul>

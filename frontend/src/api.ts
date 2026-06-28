@@ -185,3 +185,30 @@ export async function getVaultItems(): Promise<EncryptedVaultItem[]> {
 
   return response.json();
 }
+
+export async function deleteVaultItem(id: string): Promise<void> {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Not logged in.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}/vault/${id}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (response.status === 401) {
+    throw new Error("Session expired. Please log in again.");
+  }
+
+  if (response.status === 404) {
+    throw new Error("Vault item not found.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to delete vault item: ${response.status}`);
+  }
+}
