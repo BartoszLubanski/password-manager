@@ -152,3 +152,36 @@ export async function createVaultItem(
 
   return response.json();
 }
+
+export interface EncryptedVaultItem {
+  id: string;
+  encryptedData: string;
+  iv: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getVaultItems(): Promise<EncryptedVaultItem[]> {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Not logged in.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}/vault`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (response.status === 401) {
+    throw new Error("Session expired. Please log in again.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch vault items: ${response.status}`);
+  }
+
+  return response.json();
+}

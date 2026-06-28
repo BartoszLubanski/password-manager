@@ -6,6 +6,7 @@ import {
   saveToken,
   getMe,
   createVaultItem,
+  getVaultItems,
 } from "./api";
 import {
   deriveMasterKey,
@@ -14,6 +15,7 @@ import {
   encryptSymmetricKey,
   decryptSymmetricKey,
   encryptVaultItem,
+  decryptVaultItem,
   type VaultItemData,
 } from "./crypto";
 
@@ -22,6 +24,7 @@ function App() {
   const [email, setEmail] = useState<string>("");
   const [masterPassword, setMasterPassword] = useState<string>("");
   const [message, setMessage] = useState<string>("");
+  const [vaultItems, setVaultItems] = useState<VaultItemData[]>([]);
 
   // The Symmetric Key only lives in memory — never persisted to localStorage,
   // since it can decrypt every vault entry. It's lost on page refresh, and
@@ -127,12 +130,37 @@ function App() {
       });
 
       setMessage(`Vault item saved! ID: ${result.id}`);
+      await handleLoadVaultItems();
 
       // Clear the form after a successful save.
       setItemName("");
       setItemUsername("");
       setItemPassword("");
       setItemNotes("");
+    } catch (error) {
+      setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    }
+  }
+
+  async function handleLoadVaultItems() {
+    if (!symmetricKey) {
+      setMessage("Error: You must be logged in to view vault items.");
+      return;
+    }
+
+    setMessage("Loading vault items...");
+
+    try {
+      const encryptedItems = await getVaultItems();
+
+      const decryptedItems = await Promise.all(
+        encryptedItems.map((item) =>
+          decryptVaultItem(item.encryptedData, item.iv, symmetricKey)
+        )
+      );
+
+      setVaultItems(decryptedItems);
+      setMessage(`Loaded ${decryptedItems.length} vault item(s).`);
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
     }
@@ -238,6 +266,33 @@ function App() {
 
             <button type="submit">Save Vault Item</button>
           </form>
+
+          <button onClick={handleLoadVaultItems} style={{ marginTop: "1rem" }}>
+            Refresh Vault List
+          </button>
+
+          <ul style={{ marginTop: "1rem", padding: 0 }}>
+            {vaultItems.map((item, index) => (
+              <li
+                key={index}
+                style={{
+                  listStyle: "none",
+                  border: "1px solid #ccc",
+                  borderRadius: "4px",
+                  padding: "0.75rem",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                <strong>{item.name}</strong>
+                <br />
+                Username: {item.username}
+                <br />
+                Password: {item.password}
+                <br />
+                {item.notes && <>Notes: {item.notes}</>}
+              </li>
+            ))}
+          </ul>
         </>
       )}
     </div>
