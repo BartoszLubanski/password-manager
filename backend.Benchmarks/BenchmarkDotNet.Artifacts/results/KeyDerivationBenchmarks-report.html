@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>KeyDerivationBenchmarks-20260630-220757</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26200.8655/25H2/2025Update/HudsonValley2)
+12th Gen Intel Core i5-12450H 2.00GHz, 1 CPU, 12 logical and 8 physical cores
+.NET SDK 10.0.102
+  [Host]     : .NET 10.0.2 (10.0.2, 10.0.225.61305), X64 RyuJIT x86-64-v3
+  DefaultJob : .NET 10.0.2 (10.0.2, 10.0.225.61305), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>parallelism</th><th>memorySize</th><th>iterations</th><th>workFactor</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Gen0</th><th>Gen1</th><th>Gen2</th><th>Allocated</th>
+</tr>
+</thead><tbody><tr><td>Argon2id</td><td>1</td><td>65536</td><td>3</td><td>?</td><td>218.61 ms</td><td>2.035 ms</td><td>1.904 ms</td><td>333.3333</td><td>333.3333</td><td>333.3333</td><td>67448069 B</td>
+</tr><tr><td>Argon2id</td><td>2</td><td>131072</td><td>3</td><td>?</td><td>234.41 ms</td><td>1.749 ms</td><td>1.460 ms</td><td>500.0000</td><td>500.0000</td><td>500.0000</td><td>134888196 B</td>
+</tr><tr><td>Argon2id</td><td>4</td><td>262144</td><td>4</td><td>?</td><td>344.04 ms</td><td>6.774 ms</td><td>10.139 ms</td><td>1000.0000</td><td>1000.0000</td><td>1000.0000</td><td>269761352 B</td>
+</tr><tr><td>BCrypt</td><td>?</td><td>?</td><td>?</td><td>10</td><td>56.77 ms</td><td>0.264 ms</td><td>0.221 ms</td><td>-</td><td>-</td><td>-</td><td>5464 B</td>
+</tr><tr><td>BCrypt</td><td>?</td><td>?</td><td>?</td><td>12</td><td>230.16 ms</td><td>3.862 ms</td><td>3.423 ms</td><td>-</td><td>-</td><td>-</td><td>5464 B</td>
+</tr><tr><td>BCrypt</td><td>?</td><td>?</td><td>?</td><td>14</td><td>919.59 ms</td><td>15.965 ms</td><td>14.934 ms</td><td>-</td><td>-</td><td>-</td><td>5464 B</td>
+</tr><tr><td>PBKDF2</td><td>?</td><td>?</td><td>100000</td><td>?</td><td>10.03 ms</td><td>0.178 ms</td><td>0.166 ms</td><td>-</td><td>-</td><td>-</td><td>148 B</td>
+</tr><tr><td>PBKDF2</td><td>?</td><td>?</td><td>310000</td><td>?</td><td>30.70 ms</td><td>0.569 ms</td><td>0.505 ms</td><td>-</td><td>-</td><td>-</td><td>151 B</td>
+</tr><tr><td>PBKDF2</td><td>?</td><td>?</td><td>600000</td><td>?</td><td>61.61 ms</td><td>1.215 ms</td><td>1.664 ms</td><td>-</td><td>-</td><td>-</td><td>169 B</td>
+</tr></tbody></table>
+</body>
+</html>
