@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PasswordManager.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+dbfda5497b8106966e181c024a58dc26a7719beb")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e4afaba445ba074e3c694eeb11d0aa59f27b9286")]
 [assembly: System.Reflection.AssemblyProductAttribute("PasswordManager.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PasswordManager.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

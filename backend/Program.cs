@@ -6,6 +6,8 @@ using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.RateLimiting;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -49,6 +51,21 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
+// Rate limiting: protect /login against brute-force attacks.
+// Allow a maximum of 5 login attempts per minute per IP address.
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("login", config =>
+    {
+        config.PermitLimit = 5;
+        config.Window = TimeSpan.FromMinutes(1);
+        config.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        config.QueueLimit = 0;
+    });
+
+    options.RejectionStatusCode = 429;
+});
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -89,6 +106,8 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
     return Results.Created($"/users/{user.Id}", new { id = user.Id, email = user.Email });
 })
 .WithName("Register");
+
+app.UseRateLimiter();
 
 app.MapPost("/login", async (LoginRequest request, AppDbContext db, IConfiguration config) =>
 {
@@ -134,7 +153,8 @@ app.MapPost("/login", async (LoginRequest request, AppDbContext db, IConfigurati
         token = tokenString
     });
 })
-.WithName("Login");
+.WithName("Login")
+.RequireRateLimiting("login");
 
 app.MapGet("/me", (ClaimsPrincipal user) =>
 {
