@@ -116,7 +116,7 @@ function App() {
       .catch(() => setStatus("Backend connection failed"));
   }, []);
 
-  async function handleRegister(e: React.FormEvent) {
+  async function handleRegister(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
     setMessage("Registering...");
 

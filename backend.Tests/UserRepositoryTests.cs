@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using PasswordManager.Api.Data;
 using PasswordManager.Api.Models;
 using Xunit;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace PasswordManager.Tests;
 
@@ -70,7 +72,9 @@ public class UserRepositoryTests
 
         // This mirrors the check in the /login endpoint: user exists,
         // but the provided AuthHash doesn't match the stored one.
-        var isAuthorized = foundUser is not null && foundUser.AuthHash == "wrong-hash";
+        var isAuthorized = foundUser is not null && CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(foundUser.AuthHash),
+            Encoding.UTF8.GetBytes("wrong-hash"));
 
         Assert.False(isAuthorized);
     }

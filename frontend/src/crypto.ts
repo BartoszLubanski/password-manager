@@ -140,11 +140,14 @@ export async function decryptSymmetricKey(
 // --- Helper functions for hex <-> bytes conversion ---
 
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  if (hex.length % 2 !== 0) {
+    throw new Error(`Invalid hex string length: ${hex.length}`);
+  }
+  const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i++) {
     bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
   }
-  return bytes;
+  return bytes as unknown as Uint8Array<ArrayBuffer>;
 }
 
 export function bytesToHex(bytes: Uint8Array): string {
@@ -173,7 +176,7 @@ export async function encryptVaultItem(
   const json = JSON.stringify(data);
   const plaintextBytes = new TextEncoder().encode(json);
 
-  const iv = window.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(12)));
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
 
   const ciphertextBuffer = await window.crypto.subtle.encrypt(
     { name: "AES-GCM", iv },

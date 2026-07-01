@@ -7,7 +7,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.RateLimiting;
-
+using System.Security.Cryptography;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +28,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]!;
+var jwtExpiryMinutes = int.Parse(builder.Configuration["Jwt:ExpiryMinutes"] ?? "60");
 
 builder.Services.AddAuthentication(options =>
 {
@@ -51,13 +52,20 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// Rate limiting: protect /login against brute-force attacks.
-// Allow a maximum of 5 login attempts per minute per IP address.
+// Rate limiting: protect /register (3 req/min) and /login (5 req/min) against abuse.
 builder.Services.AddRateLimiter(options =>
 {
     options.AddFixedWindowLimiter("login", config =>
     {
         config.PermitLimit = 5;
+        config.Window = TimeSpan.FromMinutes(1);
+        config.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        config.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("register", config =>
+    {
+        config.PermitLimit = 3;
         config.Window = TimeSpan.FromMinutes(1);
         config.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
         config.QueueLimit = 0;
@@ -84,6 +92,10 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
 
 app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 {
+    request.Email = request.Email.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(request.Email) || string.IsNullOrEmpty(request.AuthHash)
+    || string.IsNullOrEmpty(request.EncryptedSymmetricKey) || string.IsNullOrEmpty(request.Iv))
+    return Results.BadRequest(new { message = "All fields are required." });
     // Check if a user with this email already exists.
     var existingUser = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
     if (existingUser is not null)
@@ -105,28 +117,37 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 
     return Results.Created($"/users/{user.Id}", new { id = user.Id, email = user.Email });
 })
-.WithName("Register");
+.WithName("Register")
+.RequireRateLimiting("register");
 
 app.UseRateLimiter();
 
-app.MapPost("/login", async (LoginRequest request, AppDbContext db, IConfiguration config) =>
+app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
 {
+    request.Email = request.Email.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(request.Email) || string.IsNullOrEmpty(request.AuthHash))
+    return Results.BadRequest(new { message = "Email and auth hash are required." });
+
     var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
-    if (user is null || user.AuthHash != request.AuthHash)
+    if (user is null || !CryptographicOperations.FixedTimeEquals(
+    System.Text.Encoding.UTF8.GetBytes(user.AuthHash),
+    System.Text.Encoding.UTF8.GetBytes(request.AuthHash)))
     {
         return Results.Unauthorized();
     }
 
     var parts = user.EncryptedSymmetricKey.Split(':');
+    if (parts.Length < 2)
+    {
+        return Results.Problem("Corrupted user data.");
+    }
     var encryptedSymmetricKey = parts[0];
     var iv = parts[1];
 
     // Generate a JWT so the frontend can authenticate future requests
     // (e.g. CRUD operations on vault entries) without re-sending credentials.
-    var secret = config["Jwt:Secret"]!;
-    var issuer = config["Jwt:Issuer"]!;
-    var expiryMinutes = int.Parse(config["Jwt:ExpiryMinutes"]!);
+    var expiryMinutes = jwtExpiryMinutes;
 
     var claims = new[]
     {
@@ -134,11 +155,11 @@ app.MapPost("/login", async (LoginRequest request, AppDbContext db, IConfigurati
         new Claim(JwtRegisteredClaimNames.Email, user.Email)
     };
 
-    var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+    var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret));
     var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
     var token = new JwtSecurityToken(
-        issuer: issuer,
+        issuer: jwtIssuer,
         claims: claims,
         expires: DateTime.UtcNow.AddMinutes(expiryMinutes),
         signingCredentials: credentials
