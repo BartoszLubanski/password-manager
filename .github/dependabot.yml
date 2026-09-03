@@ -1,25 +1,8 @@
 version: 2
 updates:
-  - package-ecosystem: nuget
-    directory: "/"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      dotnet:
-        patterns:
-          - "*"
-
-  - package-ecosystem: npm
-    directory: "/frontend"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      npm:
-        patterns:
-          - "*"
-
+  # Version updates only for GitHub Actions — low churn, trivial PRs.
+  # NuGet / npm dependency vulnerabilities are handled by Dependabot *security*
+  # updates (enabled in repo Settings), not by routine version bumps.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
