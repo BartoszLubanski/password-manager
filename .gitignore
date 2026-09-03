@@ -1,6 +1,6 @@
 # .NET
-backend/bin/
-backend/obj/
+**/bin/
+**/obj/
 
 # Node / Frontend
 frontend/node_modules/
