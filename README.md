@@ -28,23 +28,29 @@ only re-encrypts that one key, not every vault entry.
 
 ```mermaid
 flowchart TD
-    subgraph browser [In the browser only — never transmitted]
+    subgraph browser [In the browser — master password, Master Key and Symmetric Key never leave]
         MP[Master password]
         MK[Master Key]
         SK["Symmetric Key<br/>(random, 256-bit)"]
+        AHc[Auth Hash]
+        ESKc["Encrypted Symmetric Key + IV"]
+        VDc["Encrypted vault items<br/>(name, username, password, notes)"]
+
         MP -->|"Argon2id, salt = email"| MK
+        MK -->|"Argon2id, salt = email + ':auth'"| AHc
+        SK -->|"AES-256-GCM, key = Master Key"| ESKc
+        SK -->|"AES-256-GCM per item, key = Symmetric Key"| VDc
     end
 
-    subgraph server [Stored on the server]
-        AH["Auth Hash<br/>(+ server-side salted PBKDF2)"]
-        ESK["Encrypted Symmetric Key<br/>(+ IV)"]
-        VD["Encrypted vault items<br/>(name, username, password, notes)"]
+    subgraph server [Sent to the server and stored]
+        AHs["Auth Hash<br/>(hashed again: salted PBKDF2)"]
+        ESKs["Encrypted Symmetric Key + IV"]
+        VDs["Encrypted vault items"]
     end
 
-    MK -->|"Argon2id, salt = email + ':auth'"| AH
-    MK -->|"AES-256-GCM wrap"| ESK
-    SK --> ESK
-    SK -->|"AES-256-GCM per item"| VD
+    AHc ==> AHs
+    ESKc ==> ESKs
+    VDc ==> VDs
 ```
 
 ### Registration
