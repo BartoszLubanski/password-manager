@@ -2,8 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using PasswordManager.Api.Data;
 using PasswordManager.Api.Models;
 using Xunit;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace PasswordManager.Tests;
 
@@ -52,30 +50,4 @@ public class UserRepositoryTests
         Assert.Equal("existing@example.com", result.Email);
     }
 
-    [Fact]
-    public async Task AuthHashComparison_FailsForWrongHash()
-    {
-        using var db = CreateInMemoryContext();
-
-        var user = new User
-        {
-            Id = Guid.NewGuid(),
-            Email = "test@example.com",
-            AuthHash = "correct-hash",
-            EncryptedSymmetricKey = "key:iv",
-            CreatedAt = DateTime.UtcNow
-        };
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
-
-        var foundUser = await db.Users.FirstOrDefaultAsync(u => u.Email == "test@example.com");
-
-        // This mirrors the check in the /login endpoint: user exists,
-        // but the provided AuthHash doesn't match the stored one.
-        var isAuthorized = foundUser is not null && CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(foundUser.AuthHash),
-            Encoding.UTF8.GetBytes("wrong-hash"));
-
-        Assert.False(isAuthorized);
-    }
 }

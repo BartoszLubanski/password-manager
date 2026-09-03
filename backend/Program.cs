@@ -7,7 +7,8 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.RateLimiting;
-using System.Security.Cryptography;
+using System.Threading.RateLimiting;
+using PasswordManager.Api.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -53,25 +54,39 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // Rate limiting: protect /register (3 req/min) and /login (5 req/min) against abuse.
+// Partitioned per client IP so that one abusive client cannot lock everyone else
+// out (a single global window would do exactly that) and so that each attacker is
+// throttled independently.
+//
+// NOTE: this keys on the socket IP. Behind a reverse proxy every request would
+// share the proxy's IP, so a real deployment must add ForwardedHeaders middleware
+// with a trusted proxy list before relying on this.
 builder.Services.AddRateLimiter(options =>
 {
-    options.AddFixedWindowLimiter("login", config =>
-    {
-        config.PermitLimit = 5;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 0;
-    });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    options.AddFixedWindowLimiter("register", config =>
-    {
-        config.PermitLimit = 3;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 0;
-    });
+    options.AddPolicy("login", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ClientPartitionKey(httpContext),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 
-    options.RejectionStatusCode = 429;
+    options.AddPolicy("register", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ClientPartitionKey(httpContext),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 3,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    static string ClientPartitionKey(HttpContext httpContext) =>
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 });
 
 var app = builder.Build();
@@ -83,6 +98,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors("AllowFrontend");
+
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -107,7 +124,9 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
     {
         Id = Guid.NewGuid(),
         Email = request.Email,
-        AuthHash = request.AuthHash,
+        // The client auth hash is hashed again server-side (salted PBKDF2) so a
+        // database leak does not yield a value that can be replayed against /login.
+        AuthHash = AuthHashHasher.Hash(request.AuthHash),
         EncryptedSymmetricKey = $"{request.EncryptedSymmetricKey}:{request.Iv}",
         CreatedAt = DateTime.UtcNow
     };
@@ -120,8 +139,6 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 .WithName("Register")
 .RequireRateLimiting("register");
 
-app.UseRateLimiter();
-
 app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
 {
     request.Email = request.Email.Trim().ToLowerInvariant();
@@ -130,9 +147,13 @@ app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
 
     var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
-    if (user is null || !CryptographicOperations.FixedTimeEquals(
-    System.Text.Encoding.UTF8.GetBytes(user.AuthHash),
-    System.Text.Encoding.UTF8.GetBytes(request.AuthHash)))
+    // Always run a verification pass — even when the user does not exist, against
+    // a dummy hash — so response time does not reveal whether the e-mail is
+    // registered. AuthHashHasher.Verify is itself constant-time.
+    var storedHash = user?.AuthHash ?? AuthHashHasher.DummyHash;
+    var authHashValid = AuthHashHasher.Verify(request.AuthHash, storedHash);
+
+    if (user is null || !authHashValid)
     {
         return Results.Unauthorized();
     }
