@@ -9,6 +9,7 @@
     "DefaultConnection": "Host=localhost;Port=5432;Database=passwordmanager;Username=postgres;Password=devpassword123"
   },
   "Jwt": {
+    "_comment": "Local dev only. In production do NOT put the secret here — provide it via the Jwt__Secret environment variable. Secret must be at least 32 bytes; the app refuses to start otherwise.",
     "Secret": "this-is-a-development-only-secret-key-change-in-production-12345",
     "Issuer": "PasswordManagerApi",
     "ExpiryMinutes": 60
