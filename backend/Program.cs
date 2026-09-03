@@ -9,6 +9,7 @@ using System.Text;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using PasswordManager.Api.Security;
+using PasswordManager.Api.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -141,10 +142,20 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
 
 app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 {
-    request.Email = request.Email.Trim().ToLowerInvariant();
-    if (string.IsNullOrEmpty(request.Email) || string.IsNullOrEmpty(request.AuthHash)
-    || string.IsNullOrEmpty(request.EncryptedSymmetricKey) || string.IsNullOrEmpty(request.Iv))
-    return Results.BadRequest(new { message = "All fields are required." });
+    request.Email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+
+    if (!InputLimits.IsValidEmail(request.Email))
+    {
+        return Results.BadRequest(new { message = "A valid email is required." });
+    }
+
+    if (!InputLimits.IsBoundedHex(request.AuthHash, InputLimits.MaxAuthHashLength)
+        || !InputLimits.IsBoundedHex(request.EncryptedSymmetricKey, InputLimits.MaxKeyMaterialLength)
+        || !InputLimits.IsBoundedHex(request.Iv, InputLimits.MaxIvLength))
+    {
+        return Results.BadRequest(new { message = "Invalid or oversized cryptographic material." });
+    }
+
     // Check if a user with this email already exists.
     var existingUser = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
     if (existingUser is not null)
@@ -173,9 +184,13 @@ app.MapPost("/register", async (RegisterRequest request, AppDbContext db) =>
 
 app.MapPost("/login", async (LoginRequest request, AppDbContext db) =>
 {
-    request.Email = request.Email.Trim().ToLowerInvariant();
-    if (string.IsNullOrEmpty(request.Email) || string.IsNullOrEmpty(request.AuthHash))
-    return Results.BadRequest(new { message = "Email and auth hash are required." });
+    request.Email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+
+    if (!InputLimits.IsValidEmail(request.Email)
+        || !InputLimits.IsBoundedHex(request.AuthHash, InputLimits.MaxAuthHashLength))
+    {
+        return Results.BadRequest(new { message = "Email and auth hash are required." });
+    }
 
     var user = await db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
@@ -247,6 +262,12 @@ app.MapPost("/vault", async (CreateVaultItemRequest request, AppDbContext db, Cl
     if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
     {
         return Results.Unauthorized();
+    }
+
+    if (!InputLimits.IsBoundedHex(request.EncryptedData, InputLimits.MaxEncryptedDataLength)
+        || !InputLimits.IsBoundedHex(request.Iv, InputLimits.MaxIvLength))
+    {
+        return Results.BadRequest(new { message = "Invalid or oversized encrypted data." });
     }
 
     var vaultItem = new VaultItem
@@ -331,6 +352,12 @@ app.MapPut("/vault/{id}", async (Guid id, UpdateVaultItemRequest request, AppDbC
     if (userIdClaim is null || !Guid.TryParse(userIdClaim, out var userId))
     {
         return Results.Unauthorized();
+    }
+
+    if (!InputLimits.IsBoundedHex(request.EncryptedData, InputLimits.MaxEncryptedDataLength)
+        || !InputLimits.IsBoundedHex(request.Iv, InputLimits.MaxIvLength))
+    {
+        return Results.BadRequest(new { message = "Invalid or oversized encrypted data." });
     }
 
     var item = await db.VaultItems.FirstOrDefaultAsync(v => v.Id == id);

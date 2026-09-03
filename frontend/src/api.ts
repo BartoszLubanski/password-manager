@@ -1,4 +1,6 @@
-const API_BASE_URL = "http://localhost:5016";
+// Set VITE_API_URL in .env per environment. In production it MUST be an https://
+// origin — the auth token and encrypted payloads travel over this URL.
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:5016";
 
 export interface HealthResponse {
   status: string;

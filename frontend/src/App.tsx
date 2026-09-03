@@ -73,6 +73,7 @@ function IconButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-label={label}
       style={{
@@ -108,7 +109,10 @@ function App() {
 
   const [viewingItem, setViewingItem] = useState<VaultItemWithId | null>(null);
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [showFormPassword, setShowFormPassword] = useState<boolean>(false);
   const [isAddingNew, setIsAddingNew] = useState<boolean>(false);
+  // Blocks a second submit while an Argon2id derivation / request is in flight.
+  const [isBusy, setIsBusy] = useState<boolean>(false);
 
   useEffect(() => {
     getHealth()
@@ -118,6 +122,14 @@ function App() {
 
   async function handleRegister(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
+    if (isBusy) return;
+
+    if (masterPassword.length < 8) {
+      setMessage("Master password must be at least 8 characters.");
+      return;
+    }
+
+    setIsBusy(true);
     setMessage("Registering...");
 
     try {
@@ -136,11 +148,15 @@ function App() {
       setMessage("Account created. You can log in now.");
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    } finally {
+      setIsBusy(false);
     }
   }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (isBusy) return;
+    setIsBusy(true);
     setMessage("Logging in...");
 
     try {
@@ -164,6 +180,8 @@ function App() {
       await loadVaultItems(decryptedSymmetricKey);
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    } finally {
+      setIsBusy(false);
     }
   }
 
@@ -196,7 +214,8 @@ function App() {
   async function handleSaveVaultItem(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!symmetricKey) return;
+    if (!symmetricKey || isBusy) return;
+    setIsBusy(true);
 
     const isEditing = editingItemId !== null;
 
@@ -231,6 +250,8 @@ function App() {
       await loadVaultItems(symmetricKey);
     } catch (error) {
       setMessage(error instanceof Error ? `Error: ${error.message}` : "Unknown error.");
+    } finally {
+      setIsBusy(false);
     }
   }
 
@@ -279,6 +300,17 @@ function App() {
   const isModalOpen = viewingItem !== null || isAddingNew;
   const isFormMode = isAddingNew || editingItemId !== null;
 
+  // Close the modal on Escape.
+  useEffect(() => {
+    if (!isModalOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") closeModal();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModalOpen]);
+
   // --- Logged-out view: just the auth card ---
   if (!symmetricKey) {
     return (
@@ -326,10 +358,10 @@ function App() {
             />
 
             <div style={{ display: "flex", gap: "8px" }}>
-              <button type="submit" className="primary" style={{ flex: 1 }}>
+              <button type="submit" className="primary" style={{ flex: 1 }} disabled={isBusy}>
                 Log in
               </button>
-              <button type="button" onClick={handleRegister} style={{ flex: 1 }}>
+              <button type="button" onClick={handleRegister} style={{ flex: 1 }} disabled={isBusy}>
                 Register
               </button>
             </div>
@@ -521,6 +553,7 @@ function App() {
                   : viewingItem?.name}
               </h2>
               <button
+                type="button"
                 onClick={closeModal}
                 aria-label="Close"
                 style={{
@@ -560,21 +593,28 @@ function App() {
                   onChange={(e) => setItemUsername(e.target.value)}
                   style={{ width: "100%", marginBottom: "8px", boxSizing: "border-box" }}
                 />
-                <input
-                  type="text"
-                  placeholder="Password"
-                  value={itemPassword}
-                  onChange={(e) => setItemPassword(e.target.value)}
-                  style={{ width: "100%", marginBottom: "8px", boxSizing: "border-box" }}
-                />
+                <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                  <input
+                    type={showFormPassword ? "text" : "password"}
+                    placeholder="Password"
+                    value={itemPassword}
+                    onChange={(e) => setItemPassword(e.target.value)}
+                    style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box" }}
+                  />
+                  <IconButton
+                    icon={showFormPassword ? "ti-eye-off" : "ti-eye"}
+                    label={showFormPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowFormPassword(!showFormPassword)}
+                  />
+                </div>
                 <textarea
                   placeholder="Notes"
                   value={itemNotes}
                   onChange={(e) => setItemNotes(e.target.value)}
                   style={{ width: "100%", marginBottom: "12px", boxSizing: "border-box" }}
                 />
-                <button type="submit" className="primary" style={{ width: "100%" }}>
-                  Save
+                <button type="submit" className="primary" style={{ width: "100%" }} disabled={isBusy}>
+                  {isBusy ? "Saving…" : "Save"}
                 </button>
               </form>
             ) : (
@@ -646,6 +686,7 @@ function App() {
 
                   <div style={{ display: "flex", gap: "8px" }}>
                     <button
+                      type="button"
                       style={{
                         flex: 1,
                         display: "flex",
@@ -659,6 +700,7 @@ function App() {
                       Edit
                     </button>
                     <button
+                      type="button"
                       className="danger"
                       style={{
                         flex: 1,
@@ -668,6 +710,13 @@ function App() {
                         gap: "6px",
                       }}
                       onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Delete "${viewingItem.name}"? This cannot be undone.`
+                          )
+                        ) {
+                          return;
+                        }
                         handleDeleteVaultItem(viewingItem.id);
                         setViewingItem(null);
                       }}
