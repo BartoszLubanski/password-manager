@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # The solution has no .sln; the test project references the API project,
+      # so restoring/building/testing it covers both.
+      - name: Restore
+        run: dotnet restore backend.Tests/PasswordManager.Tests.csproj
+
+      - name: Build
+        run: dotnet build backend.Tests/PasswordManager.Tests.csproj --no-restore -c Release
+
+      - name: Test
+        run: dotnet test backend.Tests/PasswordManager.Tests.csproj --no-build -c Release --verbosity normal
+
+      # Informational only — surfaces known-vulnerable NuGet packages (incl. transitive)
+      # without failing the build. Dependabot handles the actual updates.
+      - name: List vulnerable packages
+        run: dotnet list backend/PasswordManager.Api.csproj package --vulnerable --include-transitive
+        continue-on-error: true
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npx tsc -b
+
+      - name: Unit tests
+        run: npx vitest run
+
+      - name: Build
+        run: npm run build
