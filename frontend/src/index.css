@@ -6,9 +6,11 @@
   --border-strong: #3a3a47;
   --text-primary: #f0f0f2;
   --text-secondary: #9a9aa5;
-  --text-muted: #6a6a75;
+  --text-muted: #8a8a96;
   --accent: #5b6cff;
   --accent-hover: #4a59e0;
+  --accent-soft: rgba(91, 108, 255, 0.16);
+  --accent-text: #aab3ff;
   --danger: #e0544f;
   --danger-bg: #2a1a1a;
   --success: #3ec97a;
@@ -35,6 +37,10 @@ textarea {
   padding: 10px 12px;
   font-size: 14px;
   font-family: inherit;
+}
+
+textarea {
+  resize: vertical;
 }
 
 input:focus,
