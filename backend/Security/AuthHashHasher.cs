@@ -5,10 +5,14 @@ namespace PasswordManager.Api.Security;
 /// <summary>
 /// Server-side hashing of the client-supplied authentication hash.
 ///
-/// The value received from the client is already a 256-bit, uniformly random
-/// Argon2id output — not a guessable human password — so a memory-hard function
-/// buys nothing here. A salted PBKDF2 pass is enough to ensure that a database
-/// leak does not hand an attacker a value they can replay against <c>/login</c>.
+/// The value received from the client is a 256-bit Argon2id output, not the
+/// password itself. It is still a deterministic function of the master password,
+/// so an attacker holding a leaked hash can keep guessing passwords — but every
+/// guess costs two Argon2id evaluations (master key, then auth hash) plus one
+/// PBKDF2 pass, and the Argon2id work dominates. A second memory-hard function
+/// would therefore add little here. A salted PBKDF2 pass is enough to ensure that
+/// a database leak does not hand an attacker a value they can replay against
+/// <c>/login</c>.
 ///
 /// Stored format (self-describing, one text column):
 /// <code>pbkdf2_sha256$&lt;iterations&gt;$&lt;salt_b64&gt;$&lt;hash_b64&gt;</code>
